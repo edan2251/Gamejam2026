@@ -1,159 +1,95 @@
 using System.Collections.Generic;
 using UnityEngine;
-using static Person;
 
 public class WaveFront : MonoBehaviour
 {
-    private List<Person> sweptPersons = new List<Person>();
-
-    [Header("HitBox Settings")]
     public RectTransform hitBox;
-    private RectTransform myRectTransform;
+    public bool Collecting { get; private set; }
 
-    // ¡Ú ¸ñÀûÁö ÀÌ¸§µéÀ» ´ã¾ÆµÑ ¸®½ºÆ®
-    [HideInInspector]
-    public List<string> targetWalls = new List<string>();
+    private readonly List<Person> sweptPersons = new();
+    private WaveInputData input;
+    private float previousDepth;
+    private float halfWidth;
 
-    private void Awake()
+    public void Initialize(WaveInputData wave, float width)
     {
-        myRectTransform = GetComponent<RectTransform>();
-        if (hitBox == null) hitBox = myRectTransform;
+        input = wave;
+        halfWidth = width * 0.5f;
+        previousDepth = 0f;
+        hitBox.anchoredPosition = Vector2.zero;
+        hitBox.sizeDelta = new Vector2(width, 2f);
+        Collecting = true;
     }
 
-    public void Initialize(int size)
+    public void SweepTo(float depth)
     {
-        sweptPersons.Clear();
-    }
-
-    // ¡Ú Spawn¿¡¼­ ¸ñÀûÁö ÀÌ¸§µéÀ» ³Ñ°Ü¹Ş´Â ÇÔ¼ö
-    public void SetTargetWalls(List<string> targets)
-    {
-        targetWalls = targets;
-    }
-
-    private void Update()
-    {
-        if (hitBox == null) return;
-
-        Rect waveTipRect = GetWorldRect(hitBox);
-
-        for (int i = Person.ActivePersons.Count - 1; i >= 0; i--)
+        if (!Collecting || depth <= previousDepth) return;
+        hitBox.anchoredPosition = Vector2.down * depth;
+        Transform boardEdge = hitBox.parent;
+        int before = sweptPersons.Count;
+        foreach (Person person in Person.ActivePersons)
         {
-            Person person = Person.ActivePersons[i];
-            if (person == null) continue;
-
-            if (person.currentState == PersonState.Moving && !sweptPersons.Contains(person))
-            {
-                Rect personRect = GetWorldRect(person.rectTransform);
-
-                if (waveTipRect.Overlaps(personRect))
-                {
-                    person.HitByWave();
-                    person.transform.SetParent(this.transform, true);
-                    sweptPersons.Add(person);
-
-                    if (GameFeelManager.Instance != null)
-                    {
-                        GameFeelManager.Instance.TriggerHitStop();
-                    }
-
-                    if (SoundManager.Instance != null)
-                    {
-                        SoundManager.Instance.PlaySFX(SoundManager.Instance.hitImpactClip);
-                    }
-                }
-            }
+            if (person.currentState != Person.PersonState.Moving) continue;
+            Vector2 from = boardEdge.InverseTransformPoint(person.PreviousWorldPosition);
+            Vector2 to = boardEdge.InverseTransformPoint(person.rectTransform.position);
+            if (!TryContact(from, to, previousDepth, depth, halfWidth, person.ArrivalFraction, out float x)) continue;
+            person.HitByWave(hitBox, x);
+            sweptPersons.Add(person);
         }
+        previousDepth = depth;
+
+        if (sweptPersons.Count == before) return;
+        if (GameFeelManager.Instance != null)
+            GameFeelManager.Instance.TriggerContact(before > 0);
+        if (SoundManager.Instance != null)
+            SoundManager.Instance.PlaySFX(SoundManager.Instance.hitImpactClip);
     }
 
-    private Rect GetWorldRect(RectTransform rt)
+    // ì¶œë°œì„  ê¸°ì¤€ ë¡œì»¬ -Yê°€ ì§„í–‰ ë°©í–¥ì´ë‹¤. íŒŒë„ì™€ ì‚¬ëŒ ì¤‘ì‹¬ì´ êµì°¨í•œ ìˆœê°„ì˜ ê°€ë¡œ ìœ„ì¹˜ë¡œ íŒì •í•œë‹¤.
+    public static bool TryContact(Vector2 from, Vector2 to, float previous, float depth,
+        float halfWidth, float arrival, out float lateral)
     {
-        Vector3[] corners = new Vector3[4];
-        rt.GetWorldCorners(corners);
-        float xMin = corners[0].x, xMax = corners[0].x, yMin = corners[0].y, yMax = corners[0].y;
-        for (int i = 1; i < 4; i++)
-        {
-            if (corners[i].x < xMin) xMin = corners[i].x;
-            if (corners[i].x > xMax) xMax = corners[i].x;
-            if (corners[i].y < yMin) yMin = corners[i].y;
-            if (corners[i].y > yMax) yMax = corners[i].y;
-        }
-        return new Rect(xMin, yMin, xMax - xMin, yMax - yMin);
+        lateral = 0f;
+        float gap = -from.y - previous;
+        if (gap < -0.001f) return false; // ì´ë¯¸ ì§€ë‚˜ê°„ ë¬¼ì—ëŠ” ë’¤ëŠ¦ê²Œ ëŒë ¤ê°€ì§€ ì•ŠëŠ”ë‹¤.
+
+        // ì´ë²ˆ í”„ë ˆì„ ë„ì¤‘ ëª©í‘œì— ë„ë‹¬í•˜ë©´ ê·¸ ì‹œê°ê¹Œì§€ë§Œ íŒŒë„ë¥¼ ì§„í–‰ì‹œí‚¨ë‹¤.
+        float end = Mathf.Lerp(previous, depth, Mathf.Min(1f, arrival));
+        float after = -to.y - end;
+        if (after > 0.001f) return false;
+
+        float t = gap > 0f ? Mathf.Clamp01(gap / Mathf.Max(0.001f, gap - after)) : 0f;
+        lateral = Mathf.Lerp(from.x, to.x, t);
+        return Mathf.Abs(lateral) <= halfWidth + 0.001f;
     }
 
-    // ¡Ú ´ë¸ÁÀÇ Á¤»ê ÇÔ¼ö (´ÙÀÎ½Â ÆÄµµ °³º° ÆÇÁ¤ ¿Ïº® Àû¿ë!)
-    public void ProcessWaveEndScoreAndCleanup()
+    public void ResolveArrival()
     {
+        if (!Collecting) return;
+        Collecting = false;
         int scoreGained = sweptPersons.Count;
+        if (scoreGained == 0) return;
 
-        if (scoreGained > 0)
+        var walls = DeathWallManager.Instance;
+        var ui = UIManager.Instance;
+        foreach (Person person in sweptPersons)
         {
-            if (DeathWallManager.Instance != null && DeathWallManager.Instance.activeWalls.Count > 0)
-            {
-                bool hitDeathWall = false;
-
-                // ÈÛ¾µ·Á¿Â »ç¶÷µéÀ» ÇÑ ¸í¾¿ °³º°ÀûÀ¸·Î °Ë»çÇÕ´Ï´Ù! (¿¬´ë Ã¥ÀÓ ÆóÁö)
-                foreach (var person in sweptPersons)
-                {
-                    if (person == null) continue;
-
-                    GameObject closestValidWall = null;
-                    float minDistance = float.MaxValue;
-
-                    // ¡Ú ÇÙ½É: ÀüÃ¼ º®ÀÌ ¾Æ´Ï¶ó, ÆÄµµ°¡ ³¯¾Æ¿Â '¸ñÀûÁö ¸®½ºÆ®(targetWalls)' ¾È¿¡¼­¸¸ Ã£½À´Ï´Ù!
-                    foreach (var wallName in targetWalls)
-                    {
-                        // ÀÌ¸§À¸·Î DeathWallManager¿¡ ÀÖ´Â 12°³ º® Áß¿¡¼­ ½ÇÁ¦ ¿ÀºêÁ§Æ®¸¦ Ã£¾Æ¿É´Ï´Ù.
-                        GameObject wallObj = DeathWallManager.Instance.allWalls.Find(w => w.name == wallName);
-                        if (wallObj == null) continue;
-
-                        // ±× º®°ú ÀÌ »ç¶÷ »çÀÌÀÇ °Å¸®¸¦ Àì´Ï´Ù.
-                        float dist = Vector2.Distance(person.transform.position, wallObj.transform.position);
-
-                        if (dist < minDistance)
-                        {
-                            minDistance = dist;
-                            closestValidWall = wallObj; // »ç¶÷ÀÌ ½ÇÁ¦·Î µµÂøÇÑ Á¤È®ÇÑ ÇÑ Ä­!
-                        }
-                    }
-
-                    // ÀÌ »ç¶÷ÀÌ ÃÖÁ¾ÀûÀ¸·Î ¹Ğ·Á³­ ¹Ù·Î ±× 'ÇÑ Ä­'ÀÌ ÇöÀç ÄÑÁ®ÀÖ´Â ¶ß°Å¿î º®ÀÎ°¡?
-                    if (closestValidWall != null && DeathWallManager.Instance.activeWalls.Contains(closestValidWall))
-                    {
-                        hitDeathWall = true;
-                        Debug.Log($"¾Ñ! »ç¶÷ÀÌ {closestValidWall.name} ¶ß°Å¿î º®¿¡ Á¤È®È÷ ²ÈÇû½À´Ï´Ù!");
-                        break; // ÇÑ ¸íÀÌ¶óµµ »¡°£ º®¿¡ ´ê¾ÒÀ¸¸é Áï½Ã »çÇü!
-                    }
-                }
-
-                // »ç¸ÁÀÚ°¡ ¹ß»ıÇß´Ù¸é Áï½Ã °ÔÀÓ¿À¹ö Ã³¸®
-                if (hitDeathWall)
-                {
-                    if (UIManager.Instance != null) UIManager.Instance.GameOver();
-                    foreach (var p in sweptPersons) { if (p != null) Destroy(p.gameObject); }
-                    sweptPersons.Clear();
-                    return;
-                }
-            }
-
-            // --- Á¤»ó µæÁ¡ (¾Æ¹«µµ »¡°£ º®¿¡ ¾È ´ê¾ÒÀ» ¶§¸¸ ½ÇÇà) ---
-            if (UIManager.Instance != null) UIManager.Instance.AddScore(scoreGained);
-
-            if (GameFeelManager.Instance != null)
-            {
-                GameFeelManager.Instance.TriggerShake(1f + (scoreGained * 0.3f), transform.position);
-            }
-
-            if (DeathWallManager.Instance != null && UIManager.Instance != null)
-            {
-                DeathWallManager.Instance.TriggerWallTransition(UIManager.Instance.currentScore);
-            }
+            if (person == null || walls == null || !walls.HitsWall(input, person.transform.position)) continue;
+            ui.GameOver();
+            return;
         }
 
-        foreach (var person in sweptPersons)
-        {
-            if (person != null) Destroy(person.gameObject);
-        }
+        ui.AddScore(scoreGained);
+        if (GameFeelManager.Instance != null)
+            GameFeelManager.Instance.TriggerRescue(transform.position, scoreGained);
+        if (walls != null) walls.TriggerWallTransition(ui.currentScore);
+    }
+
+    public void CancelWave()
+    {
+        Collecting = false;
+        foreach (Person person in sweptPersons)
+            if (person != null) person.Despawn();
         sweptPersons.Clear();
     }
 }

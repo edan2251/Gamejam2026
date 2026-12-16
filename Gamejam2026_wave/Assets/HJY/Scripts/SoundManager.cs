@@ -6,20 +6,20 @@ public class SoundManager : MonoBehaviour
     public static SoundManager Instance { get; private set; }
 
     [Header("Audio Sources")]
-    public AudioSource bgmSource; // ¹è°æÀ½ Àü¿ë
-    public AudioSource sfxSource; // È¿°úÀ½ Àü¿ë (ÇÏ³ª·Î µ¹·Á¾²±â)
+    public AudioSource bgmSource; // ë°°ê²½ìŒ ì „ìš©
+    public AudioSource sfxSource; // íš¨ê³¼ìŒ ì „ìš© (í•˜ë‚˜ë¡œ ëŒë ¤ì“°ê¸°)
 
     [Header("Audio Clips")]
     public AudioClip bgmClip;
     public AudioClip waveLaunchClip;
     public AudioClip hitImpactClip;
     public AudioClip scoreChimeClip;
-    public AudioClip gameOverSizzleClip; // Å¸µé¾î°¡´Â ¼Ò¸®
+    public AudioClip gameOverSizzleClip; // íƒ€ë“¤ì–´ê°€ëŠ” ì†Œë¦¬
 
     [Header("BGM Ducking & Fade Settings")]
-    public float fadeDuration = 2.0f;     // ½ÃÀÛ ½Ã ¼­¼­È÷ Ä¿Áö´Â ½Ã°£
-    public float duckingVolume = 0.3f;    // °ÔÀÓ ¿À¹ö ½Ã ³»·Á°¥ BGM À½·®
-    private float originalVolume = 1.0f;  // ¿ø·¡ BGM À½·® ÀúÀå¿ë
+    public float fadeDuration = 2.0f;     // ì‹œì‘ ì‹œ ì„œì„œíˆ ì»¤ì§€ëŠ” ì‹œê°„
+    public float duckingVolume = 0.3f;    // ê²Œì„ ì˜¤ë²„ ì‹œ ë‚´ë ¤ê°ˆ BGM ìŒëŸ‰
+    private float originalVolume = 1.0f;  // ì›ë˜ BGM ìŒëŸ‰ ì €ì¥ìš©
 
     private void Awake()
     {
@@ -31,48 +31,49 @@ public class SoundManager : MonoBehaviour
     {
         if (bgmSource != null)
         {
-            originalVolume = bgmSource.volume; // À¯Àú°¡ ÀÎ½ºÆåÅÍ¿¡¼­ ¼³Á¤ÇÑ ±âº» º¼·ı ±â¾ï
+            originalVolume = bgmSource.volume; // ìœ ì €ê°€ ì¸ìŠ¤í™í„°ì—ì„œ ì„¤ì •í•œ ê¸°ë³¸ ë³¼ë¥¨ ê¸°ì–µ
         }
 
         if (bgmSource != null && bgmClip != null)
         {
             bgmSource.clip = bgmClip;
             bgmSource.loop = true;
-            bgmSource.volume = 0f; // Ã³À½¿¡ 0¿¡¼­ ½ÃÀÛ
+            bgmSource.volume = 0f; // ì²˜ìŒì— 0ì—ì„œ ì‹œì‘
             bgmSource.Play();
 
-            // ½ÃÀÛÇÒ ¶§ ºÎµå·´°Ô ÆäÀÌµå ÀÎ!
+            // ì‹œì‘í•  ë•Œ ë¶€ë“œëŸ½ê²Œ í˜ì´ë“œ ì¸!
             bgmSource.DOFade(originalVolume, fadeDuration).SetUpdate(true);
         }
     }
 
     public void PlaySFX(AudioClip clip, float volume = 1f, float pitch = 1f)
     {
-        if (clip == null) return;
+        if (sfxSource == null || clip == null) return;
         sfxSource.pitch = pitch;
         sfxSource.PlayOneShot(clip, volume);
     }
 
     public void PlayGameOverSound()
     {
-        sfxSource.Stop(); // ÁøÇà ÁßÀÎ È¿°úÀ½ °­Á¦ Á¤Áö
+        if (sfxSource == null) return;
+        sfxSource.Stop(); // ì§„í–‰ ì¤‘ì¸ íš¨ê³¼ìŒ ê°•ì œ ì •ì§€
         PlaySFX(gameOverSizzleClip, 1.2f);
     }
 
-    // ¡Ú °ÔÀÓ ¿À¹ö ½Ã BGM À½·®À» »ìÂ¦ ³·Ãã (Ducking)
     public void DuckBGM()
     {
         if (bgmSource != null)
         {
+            bgmSource.DOKill();
             bgmSource.DOFade(duckingVolume, 0.5f).SetUpdate(true);
         }
     }
 
-    // ¡Ú °ÔÀÓ ¿À¹ö ¿¬ÃâÀÌ ³¡³­ ÈÄ BGM À½·®À» ¿ø·¡´ë·Î º¹±¸
     public void RestoreBGM()
     {
         if (bgmSource != null)
         {
+            bgmSource.DOKill();
             bgmSource.DOFade(originalVolume, 0.8f).SetUpdate(true);
         }
     }

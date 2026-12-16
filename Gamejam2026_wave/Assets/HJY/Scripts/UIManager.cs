@@ -9,6 +9,10 @@ public class UIManager : MonoBehaviour
     [Header("Controllers")]
     public TweenController tweenController;
     public ManaManager manaManager;
+    [SerializeField] private PersonSpawnManager spawnManager;
+    [SerializeField] private WaveDragManager dragManager;
+    private bool returningToTitle;
+    public bool IsAiming => dragManager != null && dragManager.IsDragging;
 
     [Header("Data")]
     public int highScore = 0;
@@ -57,13 +61,14 @@ public class UIManager : MonoBehaviour
 
     public void OnGameStart()
     {
-        if (isGameActive) return;
+        if (isGameActive || returningToTitle) return;
+
+        dragManager.CancelDrag();
         isGameActive = true;
 
         StopAllCoroutines();
         Time.timeScale = 1f;
 
-        // ¡Ú ¾ÈÀüÀåÄ¡: À¯Àú°¡ 2ÃÊ Àü¿¡ ½ÃÀÛ ¹öÆ°À» ±¤Å¬ÇßÀ» ¶§ BGMÀÌ ÀÛ¾ÆÁø Ã¤·Î ¸ØÃß´Â °Í ¹æÁö
         if (SoundManager.Instance != null) SoundManager.Instance.RestoreBGM();
 
         currentScore = 0;
@@ -88,6 +93,7 @@ public class UIManager : MonoBehaviour
         }
 
         if (manaManager != null) manaManager.PlayIntroWaveAnimation();
+        spawnManager.BeginRound();
         SetSpawnersActive(true);
 
         if (DeathWallManager.Instance != null) DeathWallManager.Instance.StartGame();
@@ -95,6 +101,7 @@ public class UIManager : MonoBehaviour
 
     public void AddScore(int amount)
     {
+        if (!isGameActive) return;
         currentScore += amount;
 
         if (currentScore > highScore)
@@ -112,7 +119,7 @@ public class UIManager : MonoBehaviour
         if (!isGameActive) return;
 
         currentMissedCount++;
-        Debug.Log($"³õÄ£ »ç¶÷ ¼ö: {currentMissedCount} / {maxMisses}");
+        Debug.Log($"ë†“ì¹œ ì‚¬ëžŒ ìˆ˜: {currentMissedCount} / {maxMisses}");
 
         if (currentMissedCount >= maxMisses)
         {
@@ -124,49 +131,46 @@ public class UIManager : MonoBehaviour
     {
         if (!isGameActive) return;
         isGameActive = false;
+        returningToTitle = true;
+        Debug.Log("ê²Œìž„ ì˜¤ë²„!");
 
-        Debug.Log("°ÔÀÓ ¿À¹ö!");
-
+        dragManager.CancelDrag();
         SetSpawnersActive(false);
-
-        if (GameFeelManager.Instance != null)
-        {
-            GameFeelManager.Instance.TriggerGameOverFeel(); // T=0: ÇÃ·¡½Ã ¹øÂ½ÀÓ + È­¸é Áøµ¿
-        }
-
         if (DeathWallManager.Instance != null) DeathWallManager.Instance.EndGame();
+        if (WavePoolManager.Instance != null) WavePoolManager.Instance.ReturnAll();
+        for (int i = Person.ActivePersons.Count - 1; i >= 0; i--)
+            Person.ActivePersons[i].Despawn();
 
-        Person[] allPersons = UnityEngine.Object.FindObjectsByType<Person>(FindObjectsInactive.Exclude);
-        foreach (Person p in allPersons) Destroy(p.gameObject);
-
-        WaveFront[] allWaves = UnityEngine.Object.FindObjectsByType<WaveFront>(FindObjectsInactive.Exclude);
-        foreach (WaveFront w in allWaves)
+        DOTween.Kill("ScoreRoll");
+        if (scoreTxt != null) scoreTxt.text = currentScore.ToString("D2");
+        if (manaManager != null) manaManager.ResetMana();
+        if (GameFeelManager.Instance != null) GameFeelManager.Instance.TriggerGameOverFeel();
+        if (SoundManager.Instance != null)
         {
-            if (w.transform.parent != null) Destroy(w.transform.parent.gameObject);
-            else Destroy(w.gameObject);
+            SoundManager.Instance.PlayGameOverSound();
+            SoundManager.Instance.DuckBGM();
+            StartCoroutine(RestoreMusic());
         }
 
-        PathDot[] allDots = UnityEngine.Object.FindObjectsByType<PathDot>(FindObjectsInactive.Exclude);
-        foreach (PathDot d in allDots) Destroy(d.gameObject);
+        if (tweenController != null) tweenController.PlayGameOverTransition(this);
+        else ShowTitle();
+    }
 
-        // =========================================================
-        // ¡Ú [µ¿½Ã ½ÇÇà ±¸¿ª] »ç¸Á°ú 'µ¿½Ã¿¡' ¸ðµç UI¸¦ ÇÑ²¨¹ø¿¡ º¹±¸½ÃÅµ´Ï´Ù!
-        // =========================================================
+    public void ShowTitle()
+    {
+        if (!returningToTitle) return;
 
-        // 1. ¸¶³ª UI Â÷¿À¸§
-        if (manaManager != null) manaManager.ResetMana();
-
-        // 2. ºí¸µÅ· ÅØ½ºÆ® ¹× ½ÃÀÛ ¹öÆ° Áï½Ã ÄÑ±â
+        returningToTitle = false;
+        if (scoreTxt != null) scoreTxt.text = highScore.ToString();
         if (startPromptTxt != null) startPromptTxt.gameObject.SetActive(true);
         if (startButton != null) startButton.SetActive(true);
+    }
 
-        // 3. Å¸ÀÌÆ² ¹× ÃÖ°íÁ¡¼ö UI Æ®À© ¾Ö´Ï¸ÞÀÌ¼Ç Áï½Ã ½ÇÇà
-        if (tweenController != null) tweenController.PlayGameOverTransition(this);
-
-        // =========================================================
-
-        SoundManager.Instance.DuckBGM();
-        StartCoroutine(GameOverSequence()); // »ç¿îµå Ã³¸®¸¦ À§ÇØ ³²°ÜµÒ
+    private void OnDestroy()
+    {
+        if (Instance != this) return;
+        DOTween.Kill("ScoreRoll");
+        Instance = null;
     }
 
     private void UpdateScoreUI(int gainedAmount)
@@ -229,12 +233,9 @@ public class UIManager : MonoBehaviour
         }
     }
 
-    private System.Collections.IEnumerator GameOverSequence()
+    private System.Collections.IEnumerator RestoreMusic()
     {
-        SoundManager.Instance.PlayGameOverSound();
-
-        // ¡Ú ¿¬ÃâÀº ÀÌ¹Ì À§¿¡¼­ ´Ù ³¡³µ°í, »ç¿îµå º¼·ý¸¸ 2ÃÊ µÚ¿¡ ½º¸£¸¤ ¿Ã¸³´Ï´Ù.
         yield return new WaitForSecondsRealtime(2.0f);
-        SoundManager.Instance.RestoreBGM();
+        if (SoundManager.Instance != null) SoundManager.Instance.RestoreBGM();
     }
 }

@@ -1,9 +1,10 @@
 using UnityEngine;
-using UnityEngine.UI;
 using DG.Tweening;
 
 public class ManaManager : MonoBehaviour
 {
+    public event System.Action ManaChanged;
+
     [Header("Mana Settings")]
     public int maxMana = 6;
     public float currentMana = 6f;
@@ -19,13 +20,12 @@ public class ManaManager : MonoBehaviour
     public float introManaPosY = 260f;
     public float maxManaPosY = -70f;
     public float zeroManaPosY = -2340f;
-    // (¹Ù´ÚÀ¸·Î ¶³¾îÁö´Â deathManaPosY »èÁ¦µÊ)
 
     [Header("Animation Settings")]
     public float waveTransitionDuration = 0.8f;
-    [Tooltip("»ì¶û°Å¸®´Â ¼Óµµ")]
+    [Tooltip("ì‚´ëž‘ê±°ë¦¬ëŠ” ì†ë„")]
     public float swaySpeed = 2f;
-    [Tooltip("»ì¶û°Å¸®´Â ³ô³·ÀÌ")]
+    [Tooltip("ì‚´ëž‘ê±°ë¦¬ëŠ” ë†’ë‚®ì´")]
     public float swayHeight = 20f;
 
     private float currentBaseY;
@@ -38,6 +38,8 @@ public class ManaManager : MonoBehaviour
 
     public void PlayIntroWaveAnimation()
     {
+        currentMana = maxMana;
+        regenTimer = 0f;
         moveTweener?.Kill();
         moveTweener = DOTween.To(() => currentBaseY, x => currentBaseY = x, maxManaPosY, 0.85f)
                              .SetEase(Ease.InOutCubic);
@@ -77,16 +79,14 @@ public class ManaManager : MonoBehaviour
         }
     }
 
-    public void UseMana(int amount = 1)
+    public bool UseMana(int amount = 1)
     {
-        if (currentMana >= amount)
-        {
-            currentMana -= amount;
-            UpdateWavePosition();
-        }
+        if (amount <= 0 || currentMana < amount) return false;
+        currentMana -= amount;
+        UpdateWavePosition();
+        return true;
     }
 
-    // ¡Ú ¼öÁ¤ ¿Ï·á: ¹Ù´ÚÀ¸·Î ¶³¾îÁöÁö ¾Ê°í, ÇöÀç À§Ä¡¿¡¼­ Intro À§Ä¡·Î ÂÞ¿í Â÷¿À¸¨´Ï´Ù!
     public void ResetMana()
     {
         currentMana = maxMana;
@@ -100,6 +100,7 @@ public class ManaManager : MonoBehaviour
 
     private void UpdateWavePosition()
     {
+        ManaChanged?.Invoke();
         float manaRatio = currentMana / maxMana;
         float targetPosY = Mathf.Lerp(zeroManaPosY, maxManaPosY, manaRatio);
 

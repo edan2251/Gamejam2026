@@ -3,82 +3,78 @@ using UnityEngine;
 
 public class WavePoolManager : MonoBehaviour
 {
-    // ½Ì±ÛÅæ(Singleton)À¸·Î ¸¸µé¾î ¾îµğ¼­µç ½±°Ô Á¢±ÙÇÒ ¼ö ÀÖ°Ô ÇÕ´Ï´Ù.
+    // ì‹±ê¸€í†¤(Singleton)ìœ¼ë¡œ ë§Œë“¤ì–´ ì–´ë””ì„œë“  ì‰½ê²Œ ì ‘ê·¼í•  ìˆ˜ ìˆê²Œ í•©ë‹ˆë‹¤.
     public static WavePoolManager Instance { get; private set; }
 
     [Header("Wave Prefabs (UI)")]
-    [Tooltip("0: 1Ä­, 1: 2Ä­, 2: 3Ä­ ÇÁ¸®ÆÕÀ» ¼ø¼­´ë·Î ³Ö¾îÁÖ¼¼¿ä")]
+    [Tooltip("0: 1ì¹¸, 1: 2ì¹¸, 2: 3ì¹¸ í”„ë¦¬íŒ¹ì„ ìˆœì„œëŒ€ë¡œ ë„£ì–´ì£¼ì„¸ìš”")]
     public GameObject[] wavePrefabs;
 
     [Header("Pool Settings")]
-    [Tooltip("°ÔÀÓ ½ÃÀÛ ½Ã ¹Ì¸® ¸¸µé¾îµÑ ÆÄµµ °³¼ö")]
+    [Tooltip("ê²Œì„ ì‹œì‘ ì‹œ ë¯¸ë¦¬ ë§Œë“¤ì–´ë‘˜ íŒŒë„ ê°œìˆ˜")]
     public int initialPoolSize = 5;
 
-    // ÆÄµµ Å©±â(int)º°·Î ´ë±â¿­(Queue)À» °ü¸®ÇÏ´Â µñ¼Å³Ê¸®
-    private Dictionary<int, Queue<GameObject>> poolDictionary;
+    // íŒŒë„ í¬ê¸°(int)ë³„ë¡œ ëŒ€ê¸°ì—´(Queue)ì„ ê´€ë¦¬í•˜ëŠ” ë”•ì…”ë„ˆë¦¬
+    private readonly Dictionary<int, Queue<WaveAnimationController>> pools = new();
+    private readonly List<WaveAnimationController> activeWaves = new();
 
-    void Awake()
+    private void Awake()
     {
         Instance = this;
-        InitializePools();
-    }
-
-    private void InitializePools()
-    {
-        poolDictionary = new Dictionary<int, Queue<GameObject>>();
-
-        // 3Á¾·ùÀÇ ÆÄµµ ÇÁ¸®ÆÕÀ» ¼øÈ¸ÇÏ¸ç Ç®À» »ı¼ºÇÕ´Ï´Ù.
-        for (int i = 0; i < wavePrefabs.Length; i++)
+        for (int size = 1; size <= wavePrefabs.Length; size++)
         {
-            int waveSize = i + 1; // Å©±â´Â 1, 2, 3
-            Queue<GameObject> objectPool = new Queue<GameObject>();
-
-            // ÃÊ±â °³¼ö¸¸Å­ ¹Ì¸® »ı¼ºÇØ¼­ Å¥¿¡ ³Ö¾îµÓ´Ï´Ù (ºñÈ°¼ºÈ­ »óÅÂ)
+            var pool = new Queue<WaveAnimationController>();
             for (int j = 0; j < initialPoolSize; j++)
-            {
-                GameObject obj = Instantiate(wavePrefabs[i], transform); // Ç® ¸Å´ÏÀú ÀÚ½ÄÀ¸·Î »ı¼º
-                obj.SetActive(false);
-                objectPool.Enqueue(obj);
-            }
-
-            poolDictionary.Add(waveSize, objectPool);
+                pool.Enqueue(CreateWave(size));
+            pools.Add(size, pool);
         }
     }
 
-    // ÆÄµµ¸¦ ²¨³»´Â ÇÔ¼ö
-    public GameObject SpawnFromPool(int waveSize, Transform parent, Vector2 anchoredPos, Quaternion rot)
+    private void OnDestroy()
     {
-        if (!poolDictionary.ContainsKey(waveSize)) return null;
+        if (Instance == this) Instance = null;
+    }
 
-        GameObject objectToSpawn;
+    private WaveAnimationController CreateWave(int size)
+    {
+        GameObject wave = Instantiate(wavePrefabs[size - 1], transform);
+        wave.SetActive(false);
+        return wave.GetComponent<WaveAnimationController>();
+    }
 
-        // Å¥¿¡ ³²Àº ÆÄµµ°¡ ÀÖ´Ù¸é ²¨³»°í, ´Ù ½è´Ù¸é »õ·Î Instantiate ÇÕ´Ï´Ù (¾ÈÀü ÀåÄ¡)
-        if (poolDictionary[waveSize].Count > 0)
-        {
-            objectToSpawn = poolDictionary[waveSize].Dequeue();
-        }
-        else
-        {
-            objectToSpawn = Instantiate(wavePrefabs[waveSize - 1]);
-        }
-
-        // È°¼ºÈ­ ¹× À§Ä¡/ºÎ¸ğ °»½Å
-        objectToSpawn.transform.SetParent(parent, false);
-        objectToSpawn.SetActive(true);
-
-        RectTransform rect = objectToSpawn.GetComponent<RectTransform>();
-        rect.anchoredPosition = anchoredPos;
-        rect.localRotation = rot;
+    public void SpawnFromPool(WaveInputData input, Transform parent, Vector2 position, Quaternion rotation, float width, float length)
+    {
+        if (!pools.TryGetValue(input.waveSize, out var pool)) return;
+        var wave = pool.Count > 0 ? pool.Dequeue() : CreateWave(input.waveSize);
+        var rect = (RectTransform)wave.transform;
+        rect.SetParent(parent, false);
+        rect.anchoredPosition = position;
+        rect.localRotation = rotation;
         rect.localScale = Vector3.one;
-
-        return objectToSpawn;
+        activeWaves.Add(wave);
+        wave.gameObject.SetActive(true);
+        wave.Launch(input, width, length);
     }
 
-    // ¾Ö´Ï¸ŞÀÌ¼ÇÀÌ ³¡³ª¸é ÆÄµµ¸¦ ´Ù½Ã Ç®(´ë±â¿­)·Î µ¹·Áº¸³»´Â ÇÔ¼ö
-    public void ReturnToPool(GameObject obj, int waveSize)
+    public void ReturnToPool(WaveAnimationController wave)
     {
-        obj.SetActive(false);
-        obj.transform.SetParent(transform, false); // È­¸é¿¡¼­ ¼û±â°í ºÎ¸ğ ¿ø»óº¹±¸
-        poolDictionary[waveSize].Enqueue(obj);
+        if (!activeWaves.Remove(wave)) return;
+        wave.Front.CancelWave();
+        wave.gameObject.SetActive(false);
+        wave.transform.SetParent(transform, false);
+        pools[wave.myWaveSize].Enqueue(wave);
+    }
+
+    public bool HasTravellingWave()
+    {
+        foreach (var wave in activeWaves)
+            if (wave.Front.Collecting) return true;
+        return false;
+    }
+
+    public void ReturnAll()
+    {
+        for (int i = activeWaves.Count - 1; i >= 0; i--)
+            ReturnToPool(activeWaves[i]);
     }
 }

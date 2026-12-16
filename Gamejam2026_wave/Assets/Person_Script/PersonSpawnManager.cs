@@ -1,85 +1,111 @@
-using UnityEngine;
 using System.Collections.Generic;
+using UnityEngine;
 
 public class PersonSpawnManager : MonoBehaviour
 {
+    [SerializeField, Min(0f)] private float initialDelay = 2.2f;
     [SerializeField] private List<PersonSpawnStage> stages = new();
-    private float gameTime = 0f;
 
-    void OnEnable()
+    private readonly List<PersonSpawner> spawners = new();
+    private readonly Dictionary<PathDot, Stack<PathDot>> availableDots = new();
+    private PersonSpawner lastSpawner;
+    private float gameTime;
+    private float nextSpawn;
+    private float lastSpawn;
+    private int stageIndex;
+
+    private void Start()
     {
+        if (UIManager.Instance == null) BeginRound();
+    }
+
+    public void Register(PersonSpawner spawner)
+    {
+        if (!spawners.Contains(spawner)) spawners.Add(spawner);
+    }
+
+    public void Unregister(PersonSpawner spawner)
+    {
+        spawners.Remove(spawner);
+        if (lastSpawner == spawner) lastSpawner = null;
+    }
+
+    public void BeginRound()
+    {
+        stageIndex = 0;
         gameTime = 0f;
+        nextSpawn = initialDelay;
+        lastSpawn = 0f;
+        lastSpawner = null;
     }
 
-    void Update()
+    private void Update()
     {
+        if (UIManager.Instance != null && !UIManager.Instance.isGameActive) return;
+        if (spawners.Count == 0 || stages.Count == 0 || Time.deltaTime <= 0f) return;
+
         gameTime += Time.deltaTime;
+        while (stageIndex + 1 < stages.Count && gameTime >= stages[stageIndex + 1].startTime)
+            stageIndex++;
+
+        var stage = stages[stageIndex];
+        int count = Person.ActivePersons.Count;
+        if (count >= stage.maxActivePersons || gameTime < stage.startTime) return;
+
+        // ëª¨ë“  ë°©í–¥ì´ í•œ ì‹œê³„ë¥¼ ê³µìœ í•œë‹¤. ë¹ˆì¹¸ì„ ì±„ìš¸ ë•Œë„ í•œ ë²ˆì— í•œ ëª…ë§Œ ë³´ë‚¸ë‹¤.
+        float due = lastSpawner != null && count < stage.minActivePersons
+            ? Mathf.Min(nextSpawn, lastSpawn + stage.refillInterval)
+            : nextSpawn;
+        if (gameTime < due) return;
+
+        lastSpawn = gameTime;
+        nextSpawn = gameTime + Random.Range(stage.minSpawnInterval, stage.maxSpawnInterval);
+        Person prefab = GetRandomPersonFromStage(stage);
+        if (prefab == null) return;
+
+        // ì§ì „ ì¶œë°œ ë°©í–¥ì„ ì œì™¸í•˜ê³  ë‚˜ë¨¸ì§€ë¥¼ ê°™ì€ í™•ë¥ ë¡œ ì„ íƒí•œë‹¤.
+        int previous = spawners.IndexOf(lastSpawner);
+        bool skip = previous >= 0 && spawners.Count > 1;
+        int index = Random.Range(0, spawners.Count - (skip ? 1 : 0));
+        if (skip && index >= previous) index++;
+        lastSpawner = spawners[index];
+        lastSpawner.SpawnPerson(prefab, stage.speedMultiplier);
     }
 
-    public Person GetRandomPerson()
+    private static Person GetRandomPersonFromStage(PersonSpawnStage stage)
     {
-        PersonSpawnStage stage = GetCurrentStage();
-        if (stage == null) return null;
-        return GetRandomPersonFromStage(stage);
-    }
+        float total = 0f;
+        foreach (var entry in stage.persons)
+            if (entry.personPrefab != null && entry.spawnWeight > 0f) total += entry.spawnWeight;
 
-    private PersonSpawnStage GetCurrentStage()
-    {
-        PersonSpawnStage currentStage = null;
-        foreach (PersonSpawnStage stage in stages)
+        float pick = Random.value * total;
+        foreach (var entry in stage.persons)
         {
-            if (gameTime >= stage.startTime)
-            {
-                currentStage = stage;
-            }
-        }
-        return currentStage;
-    }
-
-    private Person GetRandomPersonFromStage(PersonSpawnStage stage)
-    {
-        float totalWeight = 0f;
-        foreach (PersonSpawnData data in stage.persons)
-        {
-            totalWeight += data.spawnWeight;
-        }
-
-        if (totalWeight <= 0f) return null;
-        float randomValue = Random.Range(0f, totalWeight);
-
-        foreach (PersonSpawnData data in stage.persons)
-        {
-            randomValue -= data.spawnWeight;
-            if (randomValue <= 0f)
-            {
-                return data.personPrefab;
-            }
+            if (entry.personPrefab == null || entry.spawnWeight <= 0f) continue;
+            pick -= entry.spawnWeight;
+            if (pick <= 0f) return entry.personPrefab;
         }
         return null;
     }
 
-    // ¡Ú Ãß°¡ 1: ÇöÀç ½ºÆùÀÌ °¡´ÉÇÑ »óÅÂÀÎÁö(ÃÖ´ë ÀÎ¿ø ÃÊ°ú ¾È Çß´ÂÁö) È®ÀÎ
-    public bool CanSpawn()
+    public PathDot GetDot(PathDot prefab, Transform parent, Vector2 point, float progress, Quaternion rotation)
     {
-        PersonSpawnStage stage = GetCurrentStage();
-        if (stage == null) return true;
-
-        // ÇöÀç ÇÊµå¿¡ ÀÖ´Â »ç¶÷ÀÌ ÃÖ´ë Çã¿ëÄ¡º¸´Ù ÀûÀ» ¶§¸¸ true ¹ÝÈ¯
-        return Person.ActivePersons.Count < stage.maxActivePersons;
-    }
-
-    // ¡Ú Ãß°¡ 2: ÃÖ¼Ò ÀÎ¿ø ¹Ì¸¸ÀÌ¸é ºü¸£°Ô ½ºÆùÇÏµµ·Ï ÀÎÅÍ¹ú Á¶Á¤
-    public float GetRandomSpawnInterval()
-    {
-        PersonSpawnStage stage = GetCurrentStage();
-        if (stage == null) return 3f;
-
-        // ÇÊµå¿¡ »ç¶÷ÀÌ ³Ê¹« ¾ø´Ù¸é(ÃÖ¼Ò ÀÎ¿ø ¹Ì¸¸), Á¤ÇØÁø ÄðÅ¸ÀÓÀ» ¹«½ÃÇÏ°í 0.5ÃÊ ¸¸¿¡ ±ä±Þ ½ºÆù!
-        if (Person.ActivePersons.Count < stage.minActivePersons)
+        if (!availableDots.TryGetValue(prefab, out var dots))
         {
-            return 0.5f;
+            dots = new Stack<PathDot>();
+            availableDots.Add(prefab, dots);
         }
 
-        return Random.Range(stage.minSpawnInterval, stage.maxSpawnInterval);
+        PathDot dot = dots.Count > 0 ? dots.Pop() : Instantiate(prefab, parent);
+        if (dot.transform.parent != parent) dot.transform.SetParent(parent, false);
+        dot.transform.SetAsFirstSibling();
+        dot.Place(prefab, point, progress, rotation);
+        return dot;
+    }
+
+    public void ReturnDot(PathDot dot)
+    {
+        dot.gameObject.SetActive(false);
+        availableDots[dot.Prefab].Push(dot);
     }
 }

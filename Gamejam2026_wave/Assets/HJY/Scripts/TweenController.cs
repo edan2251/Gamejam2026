@@ -15,15 +15,25 @@ public class TweenController : MonoBehaviour
 
     [Header("Score Animation")]
     public float scoreTargetPosY = 400f;
-    [HideInInspector] public float scoreInitialPosY; // Ω√¿€ ¿¸ ø¯∑° ¿ßƒ° ¿˙¿ÂøÎ
+    [HideInInspector] public float scoreInitialPosY; // ÏãúÏûë Ï†Ñ ÏõêÎûò ÏúÑÏπò Ï†ÄÏû•Ïö©
 
     [Header("Blinking Prompt")]
     public float blinkDuration = 0.8f;
     public float blinkMinAlpha = 0.2f;
 
+    private Sequence transition;
+
+    private void StartPromptBlink(UIManager ui)
+    {
+        ui.startPromptTxt.DOKill();
+        ui.startPromptTxt.alpha = 1f;
+        ui.startPromptTxt.DOFade(blinkMinAlpha, blinkDuration)
+            .SetLoops(-1, LoopType.Yoyo).SetUpdate(true).SetLink(gameObject);
+    }
+
     public void SetInitialState(UIManager ui)
     {
-        // ø¯∑° ¿ßƒ° ¿˙¿Â«ÿµŒ±‚ (≥™¡ﬂø° µπæ∆ø¿±‚ ¿ß«ÿ)
+        // ÏõêÎûò ÏúÑÏπò Ï†ÄÏû•Ìï¥ÎëêÍ∏∞ (ÎÇòÏ§ëÏóê ÎèåÏïÑÏò§Í∏∞ ÏúÑÌï¥)
         scoreInitialPosY = ui.scoreRect.anchoredPosition.y;
 
         ui.titleRect.localScale = Vector3.one;
@@ -35,32 +45,30 @@ public class TweenController : MonoBehaviour
         ui.gridRect.localScale = gridInitialScale;
         ui.gridCanvasGroup.alpha = gridInitialAlpha;
 
-        ui.startPromptTxt.alpha = 1f;
-        ui.startPromptTxt.DOFade(blinkMinAlpha, blinkDuration).SetLoops(-1, LoopType.Yoyo).SetUpdate(true);
-
+        StartPromptBlink(ui);
         ui.scoreTxt.text = ui.highScore.ToString();
     }
 
     public void PlayStartTransition(UIManager ui)
     {
-        Sequence startSequence = DOTween.Sequence();
+        transition?.Kill();
+        transition = DOTween.Sequence().SetLink(gameObject);
 
         ui.startPromptTxt.DOKill();
-        startSequence.Join(ui.startPromptTxt.DOFade(0f, transitionDuration * 0.5f));
 
-        startSequence.Join(ui.gridRect.DOScale(1f, transitionDuration).SetEase(Ease.OutBack));
-        startSequence.Join(ui.gridCanvasGroup.DOFade(1f, transitionDuration * 0.9f));
+        transition.Join(ui.gridRect.DOScale(1f, transitionDuration).SetEase(Ease.OutBack));
+        transition.Join(ui.gridCanvasGroup.DOFade(1f, transitionDuration * 0.9f));
 
-        startSequence.Join(ui.titleRect.DOScale(titleTargetScale, transitionDuration).SetEase(Ease.InBack));
-        startSequence.Join(ui.titleCanvasGroup.DOFade(0f, transitionDuration * 0.5f));
+        transition.Join(ui.titleRect.DOScale(titleTargetScale, transitionDuration).SetEase(Ease.InBack));
+        transition.Join(ui.titleCanvasGroup.DOFade(0f, transitionDuration * 0.5f));
 
-        startSequence.Join(ui.maxscoreTextRect.DOScale(titleTargetScale, transitionDuration).SetEase(Ease.InBack));
-        startSequence.Join(ui.maxscoreTextCanvasGroup.DOFade(0f, transitionDuration * 0.5f));
+        transition.Join(ui.maxscoreTextRect.DOScale(titleTargetScale, transitionDuration).SetEase(Ease.InBack));
+        transition.Join(ui.maxscoreTextCanvasGroup.DOFade(0f, transitionDuration * 0.5f));
 
-        startSequence.Join(ui.scoreRect.DOAnchorPosY(scoreTargetPosY, transitionDuration * 0.7f).SetEase(Ease.InOutCubic));
+        transition.Join(ui.scoreRect.DOAnchorPosY(scoreTargetPosY, transitionDuration * 0.7f).SetEase(Ease.InOutCubic));
 
         int currentDisplayScore = ui.highScore;
-        startSequence.Join(DOTween.To(
+        transition.Join(DOTween.To(
             () => currentDisplayScore,
             x => {
                 currentDisplayScore = x;
@@ -69,45 +77,32 @@ public class TweenController : MonoBehaviour
             0,
             transitionDuration * 0.35f
         ).SetEase(Ease.OutQuad));
-
-        startSequence.OnComplete(() =>
-        {
-            Debug.Log("DOTween Ω√¿€ ø¨√‚ ¡æ∑·!");
-        });
     }
 
-    // °⁄ ∞‘¿” ø¿πˆ Ω√ Ω««‡µ«¥¬ ø™¿Áª˝ æ÷¥œ∏ﬁ¿Ãº«
     public void PlayGameOverTransition(UIManager ui)
     {
-        Sequence overSequence = DOTween.Sequence();
+        transition?.Kill();
+        transition = DOTween.Sequence().SetLink(gameObject);
 
-        // 1. ¡°ºˆ ≈ÿΩ∫∆Æ ø¯∑° ¿⁄∏Æ∑Œ ≥ª∏Æ±‚
-        overSequence.Join(ui.scoreRect.DOAnchorPosY(scoreInitialPosY, transitionDuration * 0.7f).SetEase(Ease.InOutCubic));
+        // 1. Ï†êÏàò ÌÖçÏä§Ìä∏ ÏõêÎûò ÏûêÎ¶¨Î°ú ÎÇ¥Î¶¨Í∏∞
+        transition.Join(ui.scoreRect.DOAnchorPosY(scoreInitialPosY, transitionDuration * 0.7f).SetEase(Ease.InOutCubic));
 
-        // 2. ≈∏¿Ã∆≤ & √÷¥Î ¡°ºˆ ≈ÿΩ∫∆Æ ¥ŸΩ√ ƒø¡ˆ∏Èº≠ µÓ¿Â
-        overSequence.Join(ui.titleRect.DOScale(1f, transitionDuration).SetEase(Ease.OutBack));
-        overSequence.Join(ui.titleCanvasGroup.DOFade(1f, transitionDuration * 0.5f));
+        // 2. ÌÉÄÏù¥ÌãÄ & ÏµúÎåÄ Ï†êÏàò ÌÖçÏä§Ìä∏ Îã§Ïãú Ïª§ÏßÄÎ©¥ÏÑú Îì±Ïû•
+        transition.Join(ui.titleRect.DOScale(1f, transitionDuration).SetEase(Ease.OutBack));
+        transition.Join(ui.titleCanvasGroup.DOFade(1f, transitionDuration * 0.5f));
 
-        overSequence.Join(ui.maxscoreTextRect.DOScale(1f, transitionDuration).SetEase(Ease.OutBack));
-        overSequence.Join(ui.maxscoreTextCanvasGroup.DOFade(1f, transitionDuration * 0.5f));
+        transition.Join(ui.maxscoreTextRect.DOScale(1f, transitionDuration).SetEase(Ease.OutBack));
+        transition.Join(ui.maxscoreTextCanvasGroup.DOFade(1f, transitionDuration * 0.5f));
 
-        // 3. ±◊∏ÆµÂ ¥ŸΩ√ ¿€æ∆¡ˆ∞Ì ≈ı∏Ì«ÿ¡ˆ±‚
-        overSequence.Join(ui.gridRect.DOScale(gridInitialScale, transitionDuration).SetEase(Ease.InBack));
-        overSequence.Join(ui.gridCanvasGroup.DOFade(gridInitialAlpha, transitionDuration * 0.9f));
+        // 3. Í∑∏Î¶¨Îìú Îã§Ïãú ÏûëÏïÑÏßÄÍ≥† Ìà¨Î™ÖÌï¥ÏßÄÍ∏∞
+        transition.Join(ui.gridRect.DOScale(gridInitialScale, transitionDuration).SetEase(Ease.InBack));
+        transition.Join(ui.gridCanvasGroup.DOFade(gridInitialAlpha, transitionDuration * 0.9f));
 
-        // ø¨√‚¿Ã ∏µŒ ≥°≥™∏È
-        overSequence.OnComplete(() =>
+        // Ïó∞Ï∂úÏù¥ Î™®Îëê ÎÅùÎÇòÎ©¥
+        transition.OnComplete(() =>
         {
-            // ∫Ì∏µ≈∑ ≈ÿΩ∫∆Æ(Ω√¿€«œ∑¡∏È ≈Õƒ°«œººø‰) ¥ŸΩ√ ¿Áª˝
-            ui.startPromptTxt.alpha = 1f;
-            ui.startPromptTxt.DOFade(blinkMinAlpha, blinkDuration).SetLoops(-1, LoopType.Yoyo).SetUpdate(true);
-
-            // ≈ÿΩ∫∆Æ∏¶ √÷∞Ì ¡°ºˆ∑Œ æ˜µ•¿Ã∆Æ
-            ui.scoreTxt.text = ui.highScore.ToString();
-
-            // πˆ∆∞ »∞º∫»≠«œø© ¥ŸΩ√ Ω√¿€«“ ºˆ ¿÷∞‘ ∏∏µÍ
-            ui.startButton.SetActive(true);
-            Debug.Log("∞‘¿” ø¿πˆ ø¨√‚ ¡æ∑·! ¥ŸΩ√ Ω√¿€ ¥Î±‚ ¡ﬂ");
+            ui.ShowTitle();
+            StartPromptBlink(ui);
         });
     }
 }

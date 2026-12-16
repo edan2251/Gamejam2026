@@ -2,25 +2,62 @@ using UnityEngine;
 
 public class WaveAnimationController : MonoBehaviour
 {
-    [Tooltip("ÀÌ ÆÄµµÀÇ Å©±â¸¦ Àû¾îÁÖ¼¼¿ä (1, 2, 3)")]
     public int myWaveSize;
+    public WaveFront Front { get; private set; }
 
-    public void WaveEnd()
+    // Wave*.animì—ì„œ ì´ë™ë¥ ì€ ì—°ì†ìœ¼ë¡œ, ê±°í’ˆ ìœ„ì¹˜ëŠ” ìŠ¤í”„ë¼ì´íŠ¸ êµì²´ ì‹œì ì— ê°±ì‹ í•œë‹¤.
+    [SerializeField, HideInInspector] private float travel;
+    [SerializeField, HideInInspector] private float foamDepth = 0.06f;
+    private RectTransform water;
+    private float distance;
+    private float imageWidth;
+    private bool reachedEnd;
+    private bool finished;
+
+    private void Awake()
     {
-        // 1. ÀÚ½Ä È÷Æ®¹Ú½º¿¡ ºÙ¾îÀÖ´Â WaveFront¸¦ Ã£¾Æ Á¡¼ö Á¤»ê ¹× »ç¶÷ Á¦°Å ½ÇÇà!
-        WaveFront waveFront = GetComponentInChildren<WaveFront>();
-        if (waveFront != null)
+        water = (RectTransform)transform;
+        Front = GetComponentInChildren<WaveFront>(true);
+    }
+
+    public void Launch(WaveInputData input, float width, float length)
+    {
+        // ì›ë³¸ ì´ë¯¸ì§€ 1080px ì¤‘ ë¬¼ì´ ê·¸ë ¤ì§„ í­ì€ í•œ ì¹¸ê³¼ ë‘ ì¹¸ìš© 360px, ì„¸ ì¹¸ìš© 990pxì´ë‹¤.
+        imageWidth = width * 1080f / (myWaveSize == 3 ? 990f : 360f);
+        distance = length;
+        travel = 0f;
+        reachedEnd = finished = false;
+        water.sizeDelta = new Vector2(imageWidth, 0f);
+        Front.Initialize(input, width);
+    }
+
+    private void LateUpdate()
+    {
+        // ì• ë‹ˆë©”ì´ì…˜ ì´ë²¤íŠ¸ëŠ” ê°™ì€ í”„ë ˆì„ì˜ ìŠ¤í”„ë¼ì´íŠ¸ì™€ ê³¡ì„  ê°’ì´ ì ìš©ë˜ê¸° ì „ì— ì˜¬ ìˆ˜ ìˆë‹¤.
+        if (Front.Collecting)
         {
-            waveFront.ProcessWaveEndScoreAndCleanup();
+            Advance(reachedEnd ? 1f : travel);
+            if (reachedEnd) Front.ResolveArrival();
         }
+        if (reachedEnd)
+        {
+            // ì ìˆ˜ëŠ” ì¦‰ì‹œ í•œ ë²ˆë§Œ ë°˜ì˜í•˜ê³ , êµ¬ì¡°ëœ ì‚¬ëŒì€ ì •ì§€í•œ íŒŒë„ ëì— ì ì‹œ ë‚¨ê¸´ë‹¤.
+            if (GameFeelManager.Instance != null && GameFeelManager.Instance.IsHitStopped) return;
+            Front.CancelWave();
+            reachedEnd = false;
+        }
+        if (finished) WavePoolManager.Instance.ReturnToPool(this);
     }
 
-    // ¾Ö´Ï¸ŞÀÌ¼ÇÀÇ Á¦ÀÏ ¸¶Áö¸· ÇÁ·¹ÀÓ(Animation Event)¿¡¼­ ÀÌ ÇÔ¼ö¸¦ È£ÃâÇÕ´Ï´Ù!
-    public void OnAnimationFinished()
+    private void Advance(float fraction)
     {
-        
-
-        // 2. ±âÁ¸´ë·Î ÆÄµµ ¿ÀºêÁ§Æ®¸¦ Ç®(Pool)·Î ¹İÈ¯
-        WavePoolManager.Instance.ReturnToPool(gameObject, myWaveSize);
+        float depth = Mathf.Clamp01(fraction) * distance;
+        // ìœ„ìª½ í”¼ë²—ì€ ì¶œë°œì„ ì— ê³ ì •í•˜ê³ , í° ë¬¼ê±°í’ˆê³¼ íŒì •ì„ ì„ ê°™ì€ ê±°ë¦¬ë¡œ ì´ë™í•œë‹¤.
+        water.sizeDelta = new Vector2(imageWidth, depth / Mathf.Max(0.01f, foamDepth));
+        Front.SweepTo(depth);
     }
+
+    public void WaveEnd() => reachedEnd = true;
+
+    public void OnAnimationFinished() => finished = true;
 }

@@ -12,6 +12,7 @@ GameObject:
   - component: {fileID: 5182319513568351771}
   - component: {fileID: 895564921986427445}
   - component: {fileID: 5781068794942841340}
+  - component: {fileID: 6001055051318087183}
   m_Layer: 5
   m_Name: PathDot
   m_TagString: Untagged
@@ -60,7 +61,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.Image
   m_Material: {fileID: 0}
   m_Color: {r: 0.9685534, g: 0.30648753, b: 0.23452385, a: 1}
-  m_RaycastTarget: 1
+  m_RaycastTarget: 0
   m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
   m_Maskable: 1
   m_OnCullStateChanged:
@@ -88,3 +89,20 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 54c56cffad8d105488dead68733b53a9, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PathDot
+  dashSize: {x: 26, y: 10}
+  dashColor: {r: 0.7882353, g: 0.13333334, b: 0.2, a: 1}
+--- !u!114 &6001055051318087183
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3503202013519493404}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e19747de3f5aca642ab2be37e372fb86, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.Outline
+  m_EffectColor: {r: 1, g: 1, b: 1, a: 1}
+  m_EffectDistance: {x: 2, y: 2}
+  m_UseGraphicAlpha: 1

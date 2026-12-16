@@ -1,29 +1,23 @@
-using UnityEngine;
-using System.Collections.Generic;
 using System;
+using System.Collections.Generic;
+using UnityEngine;
 
 [Serializable]
 public class PersonSpawnStage
 {
-    [Min(0)]
-    public float startTime;
+    [Min(0)] public float startTime;
 
     [Header("Spawn Interval")]
-    [Min(0.1f)]
-    public float minSpawnInterval = 1f;
+    [Min(0.1f)] public float minSpawnInterval = 1f;
+    [Min(0.1f)] public float maxSpawnInterval = 3f;
 
-    [Min(0.1f)]
-    public float maxSpawnInterval = 3f;
-
-    // ¡Ú À¯Àú´Ô ¾ÆÀÌµğ¾î Ãß°¡! ÇÊµå À§ »ç¶÷ ¼ö Á¦¾î
     [Header("Population Limits")]
-    [Tooltip("ÀÌ ¼ıÀÚº¸´Ù »ç¶÷ÀÌ ÀûÀ¸¸é °­Á¦·Î ºü¸£°Ô ½ºÆù½ÃÅµ´Ï´Ù.")]
-    [Min(0)]
-    public int minActivePersons = 1;
+    [Tooltip("ì´ ì¸ì›ë³´ë‹¤ ì ì„ ë•Œë§Œ ë³´ì¶© ê°„ê²©ì„ ì ìš©í•©ë‹ˆë‹¤.")]
+    [Min(0)] public int minActivePersons = 1;
+    [Min(1)] public int maxActivePersons = 5;
+    [Min(0.1f)] public float refillInterval = 1.7f;
 
-    [Tooltip("ÀÌ ¼ıÀÚ¸¸Å­ »ç¶÷ÀÌ ÇÊµå¿¡ ÀÖÀ¸¸é ´õ ÀÌ»ó ½ºÆùÇÏÁö ¾Ê½À´Ï´Ù.")]
-    [Min(1)]
-    public int maxActivePersons = 5;
-
+    [Header("Walking")]
+    [Min(0.1f)] public float speedMultiplier = 1f;
     public List<PersonSpawnData> persons = new();
 }

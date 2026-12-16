@@ -1,31 +1,54 @@
 using UnityEngine;
+using UnityEngine.UI;
 
 public class PathDot : MonoBehaviour
 {
-    private RectTransform person;
-    private RectTransform myRect;
+    [SerializeField] private Vector2 dashSize = new(26f, 10f);
+    [SerializeField] private Color dashColor = new Color32(201, 34, 51, 255);
+
+    public float Progress { get; private set; }
+    public PathDot Prefab { get; private set; }
+
+    private Image marker;
+    private Sprite goalSprite;
+    private Vector2 goalSize;
+    private Color goalColor;
+    private bool urgent;
 
     private void Awake()
     {
-        myRect = GetComponent<RectTransform>();
+        marker = GetComponent<Image>();
+        goalSprite = marker.sprite;
+        goalSize = marker.rectTransform.sizeDelta;
+        goalColor = marker.color;
     }
 
-    public void SetPerson(RectTransform targetPerson)
+    public void Place(PathDot prefab, Vector2 point, float progress, Quaternion rotation)
     {
-        person = targetPerson;
+        Prefab = prefab;
+        Progress = progress;
+        urgent = false;
+        // ìž¬ì‚¬ìš© ì‹œ ì´ì „ ê²½ë¡œì˜ ê°ë„ì™€ ë„ì°©ì ì˜ í¬ê¸°, ìŠ¤í”„ë¼ì´íŠ¸ê°€ ë‚¨ì§€ ì•Šê²Œ í•œë‹¤.
+        bool isGoal = progress >= 1f;
+        RectTransform rect = marker.rectTransform;
+        rect.anchoredPosition = point;
+        rect.localRotation = isGoal ? Quaternion.identity : rotation;
+        rect.sizeDelta = isGoal ? goalSize : dashSize;
+        rect.localScale = isGoal ? Vector3.one * 1.1f : Vector3.one;
+        marker.sprite = isGoal ? goalSprite : null;
+        marker.color = isGoal ? goalColor : dashColor;
+        gameObject.SetActive(true);
     }
 
-    void Update()
+    public void ShowUrgency(float secondsLeft)
     {
-        if (person == null) return;
-
-        // UI ÁÂÇ¥°è °Å¸® °è»ê
-        float distance = Vector2.Distance(myRect.anchoredPosition, person.anchoredPosition);
-
-        // »ç¶÷ÀÌ ´å ±ÙÃ³¸¦ Áö³ª°¡¸é »èÁ¦ (UI ÇÈ¼¿ÀÌ¹Ç·Î °Å¸®¸¦ Á» ´õ ³Ë³ËÇÏ°Ô ÁÜ)
-        if (distance <= 20f)
+        if (secondsLeft > 1.5f) return;
+        if (!urgent)
         {
-            Destroy(gameObject);
+            urgent = true;
+            marker.color = new Color(1f, 0.12f, 0.04f);
         }
+        float pulse = 0.5f + 0.5f * Mathf.Cos(secondsLeft * Mathf.PI * 5f);
+        marker.rectTransform.localScale = Vector3.one * (1.15f + 0.40f * pulse);
     }
 }

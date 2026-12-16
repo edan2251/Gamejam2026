@@ -1,5 +1,6 @@
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.UI;
 
 public class WaveDragManager : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler
 {
@@ -8,163 +9,122 @@ public class WaveDragManager : MonoBehaviour, IBeginDragHandler, IDragHandler, I
     public RectTransform dragLine;
     public WaveAnimationSpawn waveSpawner;
     public ManaManager manaManager;
+    [SerializeField] private Image lanePreview;
 
     [Header("Settings")]
-    [Tooltip("ÇØ´ç Ä­À» 80%(0.8) ÀÌ»ó µ¤¾î¾ß ¼±ÅÃµÊ")]
-    [Range(0f, 1f)] public float snapThreshold = 0.8f;
+    [Tooltip("ê° ì¹¸ì—ì„œ ì„ íƒì— í•„ìš”í•œ ìµœì†Œ ë“œëž˜ê·¸ ë¹„ìœ¨")]
+    [Range(0.01f, 1f)] public float snapThreshold = 0.55f;
     public float lineThickness = 30f;
+    public bool reverseXIndex;
+    public bool reverseYIndex;
 
-    [Header("Axis Fixes (¹ÝÀü ½ºÀ§Ä¡)")]
-    [Tooltip("Ã¼Å© ½Ã: XÃà(Top/Bottom)ÀÇ 0,1,2¹ø Ä­ÀÌ °Å²Ù·Î ³ª°¥ ¶§ ÄÑÁÖ¼¼¿ä.")]
-    public bool reverseXIndex = false;
-    [Tooltip("Ã¼Å© ½Ã: YÃà(Left/Right)ÀÇ 0,1,2¹ø Ä­ÀÌ °Å²Ù·Î ³ª°¥ ¶§ ÄÑÁÖ¼¼¿ä.")]
-    public bool reverseYIndex = false;
-
-    private bool isDragging = false;
+    public bool IsDragging { get; private set; }
+    private int pointerId;
     private SpawnEdge currentEdge;
-    private Vector2 startLocalP;
-    private float startPos;
-    private float currentPos;
+    private Vector2 start;
+    private WaveInputData selection;
+    private bool CanDrag => UIManager.Instance != null && UIManager.Instance.isGameActive;
+    private bool Horizontal => currentEdge == SpawnEdge.Top || currentEdge == SpawnEdge.Bottom;
+
+    public void CancelDrag()
+    {
+        if (IsDragging && manaManager != null) manaManager.ManaChanged -= UpdatePreviewColor;
+        IsDragging = false;
+        selection = default;
+        if (dragLine != null) dragLine.gameObject.SetActive(false);
+        if (lanePreview != null) lanePreview.gameObject.SetActive(false);
+    }
+
+    private void OnDisable() => CancelDrag();
+
+    private void OnApplicationFocus(bool hasFocus)
+    {
+        if (!hasFocus) CancelDrag();
+    }
 
     public void OnBeginDrag(PointerEventData data)
     {
-        RectTransformUtility.ScreenPointToLocalPointInRectangle(gridRect, data.pressPosition, data.pressEventCamera, out startLocalP);
-
-        if (Mathf.Abs(data.delta.x) > Mathf.Abs(data.delta.y))
-        {
-            currentEdge = (startLocalP.y > gridRect.rect.center.y) ? SpawnEdge.Top : SpawnEdge.Bottom;
-            startPos = (startLocalP.x - gridRect.rect.xMin) / gridRect.rect.width * 3f;
-        }
-        else
-        {
-            currentEdge = (startLocalP.x > gridRect.rect.center.x) ? SpawnEdge.Right : SpawnEdge.Left;
-            startPos = (gridRect.rect.yMax - startLocalP.y) / gridRect.rect.height * 3f;
-        }
-
-        currentPos = startPos;
-        isDragging = true;
+        if (!CanDrag || IsDragging) return;
+        if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(
+                gridRect, data.pressPosition, data.pressEventCamera, out start)) return;
+        pointerId = data.pointerId;
+        currentEdge = Mathf.Abs(data.delta.x) > Mathf.Abs(data.delta.y)
+            ? (start.y > gridRect.rect.center.y ? SpawnEdge.Top : SpawnEdge.Bottom)
+            : (start.x > gridRect.rect.center.x ? SpawnEdge.Right : SpawnEdge.Left);
+        IsDragging = true;
+        manaManager.ManaChanged += UpdatePreviewColor;
         dragLine.gameObject.SetActive(true);
-        UpdateLineVisuals(startLocalP);
+        OnDrag(data);
     }
 
     public void OnDrag(PointerEventData data)
     {
-        if (!isDragging) return;
+        if (!IsDragging || data.pointerId != pointerId || !CanDrag) return;
+        if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(
+                gridRect, data.position, data.pressEventCamera, out Vector2 end)) return;
 
-        RectTransformUtility.ScreenPointToLocalPointInRectangle(gridRect, data.position, data.pressEventCamera, out Vector2 currentLocalP);
+        var size = new Vector2(waveSpawner.BoardWidth, waveSpawner.BoardHeight);
+        var offset = gridRect.rect.center;
+        bool horizontal = Horizontal;
+        float a = horizontal ? start.x - offset.x : offset.y - start.y;
+        float b = horizontal ? end.x - offset.x : offset.y - end.y;
+        float lane = (horizontal ? size.x : size.y) / 3f;
+        selection = SelectLanes(a / lane + 1.5f, b / lane + 1.5f);
 
-        if (currentEdge == SpawnEdge.Top || currentEdge == SpawnEdge.Bottom)
-            currentPos = (currentLocalP.x - gridRect.rect.xMin) / gridRect.rect.width * 3f;
-        else
-            currentPos = (gridRect.rect.yMax - currentLocalP.y) / gridRect.rect.height * 3f;
+        float side = currentEdge == SpawnEdge.Top || currentEdge == SpawnEdge.Right ? 0.5f : -0.5f;
+        dragLine.pivot = new Vector2(0.5f, 0.5f);
+        dragLine.localRotation = Quaternion.identity;
+        dragLine.anchoredPosition = horizontal
+            ? new Vector2((a + b) * 0.5f, side * size.y)
+            : new Vector2(side * size.x, -(a + b) * 0.5f);
+        dragLine.sizeDelta = horizontal ? new Vector2(Mathf.Abs(b - a), lineThickness)
+                                       : new Vector2(lineThickness, Mathf.Abs(b - a));
 
-        currentPos = Mathf.Clamp(currentPos, -0.5f, 3.5f);
-        UpdateLineVisuals(currentLocalP);
+        // ë¯¸ë¦¬ë³´ê¸°ì™€ ì‹¤ì œ ë°œì‚¬ì— ê°™ì€ ì„ íƒ ê²°ê³¼ë¥¼ ì‚¬ìš©í•œë‹¤.
+        lanePreview.gameObject.SetActive(selection.waveSize > 0);
+        if (selection.waveSize == 0) return;
+        float center = (selection.laneIndex + selection.waveSize * 0.5f - 1.5f) * lane;
+        var preview = lanePreview.rectTransform;
+        preview.anchoredPosition = horizontal ? new Vector2(center, 0f) : new Vector2(0f, -center);
+        preview.sizeDelta = horizontal ? new Vector2(lane * selection.waveSize, size.y)
+                                       : new Vector2(size.x, lane * selection.waveSize);
+        UpdatePreviewColor();
+    }
+
+    private WaveInputData SelectLanes(float a, float b)
+    {
+        int first = 3, last = -1;
+        float min = Mathf.Min(a, b), max = Mathf.Max(a, b);
+        for (int i = 0; i < 3; i++)
+        {
+            float overlap = Mathf.Min(max, i + 1f) - Mathf.Max(min, i);
+            if (overlap < snapThreshold) continue;
+            first = Mathf.Min(first, i);
+            last = i;
+        }
+
+        if (last < 0) return default;
+        return new WaveInputData
+        {
+            edge = currentEdge,
+            waveSize = last - first + 1,
+            laneIndex = (Horizontal ? reverseXIndex : reverseYIndex) ? 2 - last : first
+        };
+    }
+
+    private void UpdatePreviewColor()
+    {
+        lanePreview.color = manaManager.currentMana >= selection.waveSize
+            ? new Color(0.08f, 0.58f, 1f, 0.26f)
+            : new Color(1f, 0.17f, 0.08f, 0.26f);
     }
 
     public void OnEndDrag(PointerEventData data)
     {
-        if (!isDragging) return;
-        isDragging = false;
-        dragLine.gameObject.SetActive(false);
-
-        // ÇÏ¾á ¼±ÀÌ Â÷ÁöÇÏ´Â °¡Àå ÀÛÀº ÁÂÇ¥¿Í °¡Àå Å« ÁÂÇ¥
-        float minPos = Mathf.Min(startPos, currentPos);
-        float maxPos = Mathf.Max(startPos, currentPos);
-
-        int finalStartIdx = 3;
-        int finalEndIdx = -1;
-
-        // ¡Ú ÇÙ½É ·ÎÁ÷: °¢ Ä­(0, 1, 2)¸¶´Ù µå·¡±× ¿µ¿ªÀÌ 'ÇØ´ç Ä­ÀÇ 80%'¸¦ µ¤¾ú´ÂÁö °³º° ±³ÁýÇÕ °Ë»ç!
-        for (int i = 0; i < 3; i++)
-        {
-            float cellStart = i;          // ¿¹: 0¹ø Ä­ÀÇ ½ÃÀÛ (0.0)
-            float cellEnd = i + 1f;       // ¿¹: 0¹ø Ä­ÀÇ ³¡ (1.0)
-
-            // µå·¡±× ¼±°ú ÇöÀç Ä­ÀÌ °ãÄ¡´Â ºÎºÐ °è»ê
-            float overlapStart = Mathf.Max(minPos, cellStart);
-            float overlapEnd = Mathf.Min(maxPos, cellEnd);
-            float overlap = Mathf.Max(0f, overlapEnd - overlapStart);
-
-            // °ãÄ£ ±æÀÌ°¡ 80%(0.8) ÀÌ»óÀÏ ¶§¸¸ ¼±ÅÃµÊ!
-            if (overlap >= snapThreshold)
-            {
-                if (i < finalStartIdx) finalStartIdx = i;
-                if (i > finalEndIdx) finalEndIdx = i;
-            }
-        }
-
-        // ¾î¶² Ä­µµ 80%¸¦ Ã¤¿ìÁö ¸øÇßÀ¸¸é Ãë¼Ò
-        if (finalEndIdx == -1)
-        {
-            Debug.Log("80% ÀÌ»ó µ¤ÀÎ Ä­ÀÌ ¾ø¾î ¹ß»ç°¡ Ãë¼ÒµÇ¾ú½À´Ï´Ù.");
-            return;
-        }
-
-        // ÀÎµ¦½º ¹ÝÀü º¸Á¤ (0,1¹ø ±×¾ú´Âµ¥ 1,2¹ø ³ª°¡´Â Çö»ó ÇØ°á¿ë)
-        if (currentEdge == SpawnEdge.Top || currentEdge == SpawnEdge.Bottom)
-        {
-            if (reverseXIndex)
-            {
-                int tempStart = 2 - finalEndIdx;
-                int tempEnd = 2 - finalStartIdx;
-                finalStartIdx = tempStart;
-                finalEndIdx = tempEnd;
-            }
-        }
-        else // Left, Right
-        {
-            if (reverseYIndex)
-            {
-                int tempStart = 2 - finalEndIdx;
-                int tempEnd = 2 - finalStartIdx;
-                finalStartIdx = tempStart;
-                finalEndIdx = tempEnd;
-            }
-        }
-
-        int waveSize = finalEndIdx - finalStartIdx + 1;
-
-        if (manaManager != null)
-        {
-            if (manaManager.currentMana < waveSize)
-            {
-                return;
-            }
-            manaManager.UseMana(waveSize);
-        }
-
-        WaveInputData inputData = new WaveInputData
-        {
-            edge = currentEdge,
-            laneIndex = finalStartIdx,
-            waveSize = waveSize
-        };
-
-        waveSpawner.SpawnWave(inputData);
-    }
-
-    private void UpdateLineVisuals(Vector2 currentLocalP)
-    {
-        dragLine.pivot = new Vector2(0f, 0.5f);
-
-        if (currentEdge == SpawnEdge.Top || currentEdge == SpawnEdge.Bottom)
-        {
-            float yPos = (currentEdge == SpawnEdge.Top) ? gridRect.rect.yMax : gridRect.rect.yMin;
-            dragLine.localPosition = new Vector2(startLocalP.x, yPos);
-
-            float deltaX = currentLocalP.x - startLocalP.x;
-            dragLine.sizeDelta = new Vector2(Mathf.Abs(deltaX), lineThickness);
-            dragLine.localEulerAngles = new Vector3(0, 0, deltaX >= 0 ? 0 : 180);
-        }
-        else
-        {
-            float xPos = (currentEdge == SpawnEdge.Left) ? gridRect.rect.xMin : gridRect.rect.xMax;
-            dragLine.localPosition = new Vector2(xPos, startLocalP.y);
-
-            float deltaY = currentLocalP.y - startLocalP.y;
-            dragLine.sizeDelta = new Vector2(Mathf.Abs(deltaY), lineThickness);
-            dragLine.localEulerAngles = new Vector3(0, 0, deltaY >= 0 ? 90 : -90);
-        }
+        if (!IsDragging || data.pointerId != pointerId) return;
+        var input = selection;
+        CancelDrag();
+        if (!CanDrag || input.waveSize == 0 || !manaManager.UseMana(input.waveSize)) return;
+        waveSpawner.SpawnWave(input);
     }
 }

@@ -1,33 +1,37 @@
 using UnityEngine;
-using System.Collections;
 using DG.Tweening;
 using UnityEngine.Rendering;
-using UnityEngine.Rendering.Universal; // ¡Ú URP È¿°ú¸¦ ÄÚµå·Î Á¦¾îÇÏ±â À§ÇØ Ãß°¡!
-
+using UnityEngine.Rendering.Universal;
 public class GameFeelManager : MonoBehaviour
 {
     public static GameFeelManager Instance { get; private set; }
 
     [Header("Hit Stop Settings")]
-    public float hitStopDuration = 0.05f;
+    [Min(0f)] public float hitStopDuration = 0.065f;
+    [Min(0f)] public float rescueStopDuration = 0.09f;
+
+    public bool IsHitStopped => resumeAt > 0d;
+    private double resumeAt;
+    private float previousTimeScale;
+    private Tween boardMotion;
 
     [Header("Shake Target")]
     public RectTransform targetToShake;
 
     [Header("Shake Settings")]
     public float shakeDuration = 0.2f;
-    public float shakeStrength = 50f; // Á¶±İ ´õ Æø¹ßÀûÀ¸·Î(50) ¿Ã·È½À´Ï´Ù.
+    public float shakeStrength = 50f;
     public int shakeVibrato = 15;
 
     [Header("Distortion Settings")]
     public Volume distortionVolume;
-    public float distortionDuration = 0.5f; // ¿©¿îÀ» À§ÇØ »ìÂ¦ ´Ã¸²
+    public float distortionDuration = 0.5f;
 
     [Header("Game Over Flash Settings")]
-    public UnityEngine.UI.Image flashOverlay; // ¹è°æ Äµ¹ö½º¿¡ ³ÖÀ» ¹øÂ½ÀÌ´Â ÀÌ¹ÌÁö
+    public UnityEngine.UI.Image flashOverlay; // ë°°ê²½ ìº”ë²„ìŠ¤ì— ë„£ì„ ë²ˆì©ì´ëŠ” ì´ë¯¸ì§€
     public float flashInDuration = 0.05f;
     public float flashOutDuration = 1.0f;
-    public Color flashColor = new Color(1f, 0.9f, 0.7f, 1f); // ÅÂ¾çºû °°Àº ¶ß°Å¿î »ö
+    public Color flashColor = new Color(1f, 0.9f, 0.7f, 1f); // íƒœì–‘ë¹› ê°™ì€ ëœ¨ê±°ìš´ ìƒ‰
 
     private void Awake()
     {
@@ -43,78 +47,101 @@ public class GameFeelManager : MonoBehaviour
         }
     }
 
-    public void TriggerHitStop()
+    private void Update()
     {
-        StopAllCoroutines();
-        StartCoroutine(HitStopRoutine());
+        if (IsHitStopped && Time.unscaledTimeAsDouble >= resumeAt) ResumeTime();
     }
 
-    private IEnumerator HitStopRoutine()
+    private void OnDisable()
     {
-        Time.timeScale = 0.0f;
-        yield return new WaitForSecondsRealtime(hitStopDuration);
-        Time.timeScale = 1.0f;
+        ResumeTime();
+        boardMotion?.Kill(true);
     }
 
-    // ¡Ú Ãæµ¹ ÁöÁ¡(impactPos)À» ÆÄ¶ó¹ÌÅÍ·Î ¹Ş½À´Ï´Ù!
-    public void TriggerShake(float intensityMultiplier, Vector3 impactPos)
+    private void OnDestroy()
     {
-        // 1. È­¸é Èçµé¸²
+        if (Instance == this) Instance = null;
+    }
+
+    private void ResumeTime()
+    {
+        if (!IsHitStopped) return;
+        resumeAt = 0d;
+        Time.timeScale = previousTimeScale;
+    }
+
+    // ê°™ì€ í”„ë ˆì„ì— ì—¬ëŸ¬ íŒŒë„ê°€ ë‹¿ìœ¼ë©´ ê°€ì¥ ê¸´ ì •ì§€ë§Œ ì ìš©í•œë‹¤.
+    private void Hold(float seconds)
+    {
+        if (!isActiveAndEnabled || seconds <= 0f) return;
+        if (!IsHitStopped)
+        {
+            if (Time.timeScale <= 0f) return;
+            previousTimeScale = Time.timeScale;
+            Time.timeScale = 0f;
+        }
+        resumeAt = System.Math.Max(resumeAt, Time.unscaledTimeAsDouble + seconds);
+    }
+
+    public void TriggerContact(bool followUp)
+    {
+        // ì—°ì† êµ¬ì¡°ë„ ê°ê° ì†ë§›ì„ ì£¼ë˜, ë’¤ë”°ë¥´ëŠ” ì ‘ì´‰ì€ ì§§ê²Œ ëŠëŠ”ë‹¤.
+        if (IsHitStopped) return;
+        Hold(hitStopDuration * (followUp ? 0.7f : 1f));
+    }
+
+    public void TriggerRescue(Vector3 impactPos, int count)
+    {
+        int extra = Mathf.Clamp(count - 1, 0, 3);
+        Hold(rescueStopDuration * (1f + 0.1f * extra));
+        TriggerShake(1f + count * 0.3f, impactPos);
+    }
+
+    private void TriggerShake(float intensityMultiplier, Vector3 impactPos)
+    {
         if (targetToShake != null)
         {
             targetToShake.DOComplete();
-            targetToShake.DOShakeAnchorPos(shakeDuration, shakeStrength * intensityMultiplier, shakeVibrato)
-                         .SetUpdate(true);
-
-            
+            boardMotion = targetToShake.DOShakeAnchorPos(shakeDuration, shakeStrength * intensityMultiplier, shakeVibrato)
+                .SetUpdate(true);
         }
 
-        // 2. Æø¹ßÀûÀÎ °ø°£ ¿Ö°î (Áß½ÉÁ¡ ÀÌµ¿)
         if (distortionVolume != null && distortionVolume.profile != null)
         {
             DOTween.Kill(distortionVolume);
 
-            // ¡Ú URP º¼·ı¿¡¼­ Lens Distortion È¿°ú¸¦ Ã£¾Æ¼­ Áß½ÉÁ¡À» Ãæµ¹ ÁöÁ¡À¸·Î º¯°æÇÕ´Ï´Ù.
             if (distortionVolume.profile.TryGet<LensDistortion>(out var lensDistortion))
             {
                 if (Camera.main != null)
                 {
-                    // °ÔÀÓ ¿ùµå ÁÂÇ¥¸¦ È­¸é ºñÀ²(0~1) ÁÂÇ¥·Î º¯È¯ÇÏ¿© ¿Ö°î Áß½É(Center)¿¡ ³Ö½À´Ï´Ù.
+                    // ê²Œì„ ì›”ë“œ ì¢Œí‘œë¥¼ í™”ë©´ ë¹„ìœ¨(0~1) ì¢Œí‘œë¡œ ë³€í™˜í•˜ì—¬ ì™œê³¡ ì¤‘ì‹¬(Center)ì— ë„£ìŠµë‹ˆë‹¤.
                     Vector2 viewportPos = Camera.main.WorldToViewportPoint(impactPos);
                     lensDistortion.center.value = viewportPos;
                 }
             }
 
-            // °¡ÁßÄ¡¸¦ 0.7 ~ 1.0 »çÀÌ·Î ¸Å¿ì °­ÇÏ°Ô ÅÍ¶ß¸²!
             float targetWeight = Mathf.Clamp01(0.7f + (intensityMultiplier * 0.1f));
             distortionVolume.weight = targetWeight;
 
-            // ½º¸£¸¤ ¿ø»óº¹±¸
             DOTween.To(() => distortionVolume.weight, x => distortionVolume.weight = x, 0f, distortionDuration)
                    .SetTarget(distortionVolume)
                    .SetUpdate(true)
-                   .SetEase(Ease.OutCirc); // OutCirc¸¦ ¾²¸é ÃÊ¹İ¿¡ °­ÇÏ°Ô ÅÍÁö°í ºÎµå·´°Ô °¡¶ó¾É½À´Ï´Ù.
+                   .SetEase(Ease.OutCirc);
         }
     }
 
     public void TriggerGameOverFeel()
     {
-        SoundManager.Instance.PlayGameOverSound();
-
-        // 1. ÀÏ¹İ Å¸°İº¸´Ù ÈÎ¾À ±ä 'Ã³ÀıÇÑ' ¿ª°æÁ÷ (0.2ÃÊ)
-        StopAllCoroutines();
-        StartCoroutine(GameOverHitStopRoutine());
-
-        // 2. È­¸é ¹ÌÄ£µíÀÌ Èçµé±â (°¡ÁßÄ¡ 2¹è)
+        Hold(0.2f);
         TriggerShake(2f, Camera.main != null ? Camera.main.transform.position : Vector3.zero);
 
-        // 3. ´«»Í(ÇÃ·¡½Ã) ¿¬Ãâ
         if (flashOverlay != null)
         {
+            flashOverlay.DOKill();
             flashOverlay.gameObject.SetActive(true);
-            flashOverlay.color = new Color(flashColor.r, flashColor.g, flashColor.b, 0f); // Åõ¸í¿¡¼­ ½ÃÀÛ
+            flashOverlay.color = new Color(flashColor.r, flashColor.g, flashColor.b, 0f); // íˆ¬ëª…ì—ì„œ ì‹œì‘
 
-            // SetUpdate(true)¸¦ ³Ö¾î¾ß ¿ª°æÁ÷(½Ã°£Á¤Áö) Áß¿¡µµ ¹øÂ½ÀÔ´Ï´Ù!
+            // SetUpdate(true)ë¥¼ ë„£ì–´ì•¼ ì—­ê²½ì§(ì‹œê°„ì •ì§€) ì¤‘ì—ë„ ë²ˆì©ì…ë‹ˆë‹¤!
             flashOverlay.DOFade(flashColor.a, flashInDuration).SetUpdate(true)
                         .OnComplete(() =>
                         {
@@ -122,12 +149,5 @@ public class GameFeelManager : MonoBehaviour
                                         .OnComplete(() => flashOverlay.gameObject.SetActive(false));
                         });
         }
-    }
-
-    private IEnumerator GameOverHitStopRoutine()
-    {
-        Time.timeScale = 0.0f;
-        yield return new WaitForSecondsRealtime(0.2f);
-        Time.timeScale = 1.0f;
     }
 }

@@ -1,7 +1,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
-using DG.Tweening; // ¡Ú ¿¬ÃâÀ» À§ÇØ DOTween Ãß°¡!
+using DG.Tweening;
 
 [System.Serializable]
 public struct WallDifficulty
@@ -14,116 +14,170 @@ public class DeathWallManager : MonoBehaviour
 {
     public static DeathWallManager Instance { get; private set; }
 
-    [Header("Red Wall UI Objects (12°³ Å×µÎ¸®)")]
+    [Header("Red Wall UI Objects (12ê°œ í…Œë‘ë¦¬)")]
     public List<GameObject> allWalls;
 
     [Header("Difficulty Settings")]
     public List<WallDifficulty> difficultyStages;
 
-    [Header("Transition Settings (¿¬Ãâ Å¸ÀÌ¹Ö)")]
-    public float delayBeforeTransition = 0.5f; // Á¡¼ö È®ÀÎÀ» À§ÇØ ´ë±âÇÏ´Â ½Ã°£
-    public float scaleOutDuration = 0.3f;      // º®ÀÌ »ç¶óÁö´Â ½Ã°£
-    public float scaleInDuration = 0.4f;       // »õ º®ÀÌ ³ªÅ¸³ª´Â ½Ã°£
+    [Header("Transition Settings (ì—°ì¶œ íƒ€ì´ë°)")]
+    public float delayBeforeTransition = 0.5f; // ì ìˆ˜ í™•ì¸ì„ ìœ„í•´ ëŒ€ê¸°í•˜ëŠ” ì‹œê°„
+    public float scaleOutDuration = 0.3f;      // ë²½ì´ ì‚¬ë¼ì§€ëŠ” ì‹œê°„
+    public float scaleInDuration = 0.4f;       // ìƒˆ ë²½ì´ ë‚˜íƒ€ë‚˜ëŠ” ì‹œê°„
 
-    [HideInInspector]
-    public List<GameObject> activeWalls = new List<GameObject>();
-
-    private int currentWallCount = 1;
-    private bool isGameActive = false;
+    private readonly List<GameObject> activeWalls = new();
+    private readonly List<GameObject> choices = new();
+    private readonly Dictionary<SpawnEdge, GameObject[]> destinations = new();
+    [SerializeField, Min(1)] private int rescuesPerShuffle = 4;
+    private readonly Dictionary<GameObject, GameObject> opposites = new();
+    private Coroutine transition;
+    private int lastLayoutScore;
+    private int latestScore;
+    private bool isGameActive;
 
     private void Awake()
     {
-        if (Instance == null) Instance = this;
-        else Destroy(gameObject);
+        if (Instance != null)
+        {
+            Destroy(gameObject);
+            return;
+        }
+
+        Instance = this;
+        CacheDestinations(SpawnEdge.Top, "Bottom_");
+        CacheDestinations(SpawnEdge.Bottom, "Top_");
+        CacheDestinations(SpawnEdge.Left, "Right_");
+        CacheDestinations(SpawnEdge.Right, "Left_");
+        PairSides(SpawnEdge.Top, SpawnEdge.Bottom);
+        PairSides(SpawnEdge.Left, SpawnEdge.Right);
+    }
+
+    private void CacheDestinations(SpawnEdge edge, string oppositeSide)
+    {
+        var lanes = new GameObject[3];
+        for (int i = 0; i < lanes.Length; i++)
+        {
+            string wallName = oppositeSide + i;
+            lanes[i] = allWalls.Find(wall => wall.name == wallName);
+            if (lanes[i] == null) Debug.LogError($"ë²½ ì—°ê²° ëˆ„ë½ {wallName}", this);
+        }
+        destinations.Add(edge, lanes);
+    }
+
+    private void PairSides(SpawnEdge a, SpawnEdge b)
+    {
+        for (int i = 0; i < 3; i++)
+        {
+            var first = destinations[a][i];
+            var second = destinations[b][i];
+            opposites[first] = second;
+            opposites[second] = first;
+        }
+    }
+
+    public bool HitsWall(WaveInputData wave, Vector2 position)
+    {
+        if (activeWalls.Count == 0) return false;
+
+        // ë¹„í™œì„± ì¹¸ë„ í¬í•¨í•´ ë„ì°© ì§€ì ì—ì„œ ê°€ì¥ ê°€ê¹Œìš´ ì¹¸ì„ ë¨¼ì € ê³ ë¥¸ë‹¤.
+        GameObject closest = null;
+        float minDistance = float.MaxValue;
+        var lanes = destinations[wave.edge];
+        for (int i = wave.laneIndex; i < wave.laneIndex + wave.waveSize; i++)
+        {
+            GameObject wall = lanes[i];
+            if (wall == null) continue;
+            float distance = (position - (Vector2)wall.transform.position).sqrMagnitude;
+            if (distance >= minDistance) continue;
+            minDistance = distance;
+            closest = wall;
+        }
+
+        if (!activeWalls.Contains(closest)) return false;
+        Debug.Log($"ì‚¬ëŒì´ {closest.name} ë²½ì— ë‹¿ì•˜ìŠµë‹ˆë‹¤.");
+        return true;
     }
 
     public void StartGame()
     {
         isGameActive = true;
-        // ½ÃÀÛÇÒ ¶§´Â Áö¿¬ ¾øÀÌ ¹Ù·Î ¶ç¿ó´Ï´Ù.
-        StartCoroutine(TransitionRoutine(0, true));
+        PlaceWalls(0);
     }
 
     public void EndGame()
     {
         isGameActive = false;
-        StopAllCoroutines();
-        foreach (var w in allWalls)
-        {
-            w.transform.DOKill();
-            w.SetActive(false);
-        }
-        activeWalls.Clear();
+        if (transition != null) StopCoroutine(transition);
+        transition = null;
+        ClearWalls();
     }
 
-    // ¡Ú WaveFront¿¡¼­ Á¡¼ö¸¦ ³½ Á÷ÈÄ È£ÃâÇÒ ÇÔ¼ö
     public void TriggerWallTransition(int currentTotalScore)
     {
         if (!isGameActive) return;
-        StartCoroutine(TransitionRoutine(currentTotalScore, false));
+        latestScore = currentTotalScore;
+        if (WallCountAt(latestScore) == activeWalls.Count &&
+            (activeWalls.Count == 0 || latestScore - lastLayoutScore < rescuesPerShuffle)) return;
+        if (transition == null) transition = StartCoroutine(TransitionRoutine());
     }
 
-    private IEnumerator TransitionRoutine(int currentTotalScore, bool isImmediate)
+    private IEnumerator TransitionRoutine()
     {
-        // 1. ¿©¿î ´ë±â (½ÃÀÛÇÒ ¶§°¡ ¾Æ´Ï¸é 0.5ÃÊ ´ë±âÇÏ¿© À¯Àú°¡ Á¡¼ö¸¦ È®ÀÎÇÏ°Ô ÇÔ)
-        if (!isImmediate)
-        {
-            yield return new WaitForSeconds(delayBeforeTransition);
-        }
-
-        // 2. ±âÁ¸ º® ÅğÀå ¿¬Ãâ (ÀÛ¾ÆÁö¸é¼­ »ç¶óÁü)
+        yield return new WaitForSeconds(delayBeforeTransition);
         if (activeWalls.Count > 0)
         {
             foreach (var wall in activeWalls)
-            {
-                // ¾à°£ Åº·ÂÀÖ°Ô(InBack) ÂÉ±×¶óµê
-                wall.transform.DOScale(Vector3.zero, scaleOutDuration).SetEase(Ease.InBack);
-            }
-            yield return new WaitForSeconds(scaleOutDuration); // ´Ù ÀÛ¾ÆÁú ¶§±îÁö ´ë±â
+                wall.transform.DOScale(Vector3.one * 0.8f, scaleOutDuration).SetEase(Ease.InBack);
+            yield return new WaitForSeconds(scaleOutDuration);
         }
 
-        // --- ³»ºÎ ·ÎÁ÷ °»½Å ---
-        int targetCount = 1;
-        if (difficultyStages != null)
-        {
-            foreach (var stage in difficultyStages)
-            {
-                if (currentTotalScore >= stage.targetScore)
-                {
-                    targetCount = stage.wallCount;
-                }
-            }
-        }
-        currentWallCount = targetCount;
+        // ì¡°ì¤€ë¶€í„° ë„ì°©ê¹Œì§€ëŠ” ë³´ì´ëŠ” ìœ„í—˜ ì¹¸ì„ ê·¸ëŒ€ë¡œ ìœ ì§€í•œë‹¤.
+        while ((WavePoolManager.Instance != null && WavePoolManager.Instance.HasTravellingWave()) ||
+               (UIManager.Instance != null && UIManager.Instance.IsAiming))
+            yield return null;
+        PlaceWalls(latestScore);
+        transition = null;
+    }
 
+    private void ClearWalls()
+    {
         activeWalls.Clear();
-        foreach (var w in allWalls)
+        foreach (var wall in allWalls)
         {
-            w.SetActive(false);
-            w.transform.localScale = Vector3.zero; // ´ÙÀ½ µîÀåÀ» À§ÇØ ½ºÄÉÀÏÀ» 0À¸·Î ÃÊ±âÈ­
+            wall.transform.DOKill();
+            wall.SetActive(false);
+            wall.transform.localScale = Vector3.zero;
         }
+    }
 
-        List<GameObject> tempPool = new List<GameObject>(allWalls);
+    private int WallCountAt(int score)
+    {
+        int targetCount = 0;
+        foreach (var stage in difficultyStages)
+            if (score >= stage.targetScore) targetCount = stage.wallCount;
 
-        for (int i = 0; i < currentWallCount; i++)
+        return targetCount;
+    }
+
+    private void PlaceWalls(int score)
+    {
+        ClearWalls();
+        lastLayoutScore = score;
+        int targetCount = WallCountAt(score);
+        choices.Clear();
+        choices.AddRange(allWalls);
+        while (activeWalls.Count < targetCount && choices.Count > 0)
         {
-            if (tempPool.Count == 0) break;
-
-            int randIndex = Random.Range(0, tempPool.Count);
-            GameObject selectedWall = tempPool[randIndex];
-
-            activeWalls.Add(selectedWall);
-            tempPool.RemoveAt(randIndex);
-        }
-
-        // 3. »õ·Î¿î º® µîÀå ¿¬Ãâ (Ä¿Áö¸é¼­ ³ªÅ¸³²)
-        foreach (var wall in activeWalls)
-        {
+            int index = Random.Range(0, choices.Count);
+            GameObject wall = choices[index];
+            choices.RemoveAt(index);
+            // ê°™ì€ ì¤„ ì–‘ ëì„ ë™ì‹œì— ë§‰ì§€ ì•ŠëŠ”ë‹¤.
+            choices.Remove(opposites[wall]);
+            activeWalls.Add(wall);
+            wall.transform.localScale = Vector3.one * 0.7f;
             wall.SetActive(true);
-            // Åº·ÂÀÖ°Ô(OutBack) ¶ì¿ë! ÇÏ°í Æ¢¾î³ª¿È
             wall.transform.DOScale(Vector3.one, scaleInDuration).SetEase(Ease.OutBack);
         }
-
-        Debug.Log($"Á¡¼ö {currentTotalScore}Á¡: º® {currentWallCount}°³·Î ÂûÁö°Ô Àç¹èÄ¡ ¿Ï·á!");
+        Debug.Log($"ì ìˆ˜ {score}ì , ë²½ {activeWalls.Count}ê°œ ë°°ì¹˜");
     }
 }

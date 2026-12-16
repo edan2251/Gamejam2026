@@ -3,6 +3,6 @@ public enum SpawnEdge { Top, Bottom, Left, Right }
 public struct WaveInputData
 {
     public SpawnEdge edge;
-    public int laneIndex; // 0, 1, 2 (Top/Left°¡ 0 ±âÁØ)
-    public int waveSize;  // 1, 2, 3 (¸î Ä­Â¥¸® ÆÄµµÀÎÁö)
+    public int laneIndex; // 0, 1, 2 (Top/Leftê°€ 0 ê¸°ì¤€)
+    public int waveSize;  // 1, 2, 3 (ëª‡ ì¹¸ì§œë¦¬ íŒŒë„ì¸ì§€)
 }

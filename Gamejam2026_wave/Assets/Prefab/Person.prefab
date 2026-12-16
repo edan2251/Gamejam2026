@@ -61,7 +61,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.Image
   m_Material: {fileID: 0}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
-  m_RaycastTarget: 1
+  m_RaycastTarget: 0
   m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
   m_Maskable: 1
   m_OnCullStateChanged:
@@ -89,15 +89,12 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: de845556d7f631f45a11f30d199edc94, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Person
-  currentState: 0
   rectTransform: {fileID: 1858573126879644933}
-  maxMoveSpeed: 200
-  acceleration: 150
-  slowDownDistance: 100
-  destroyDistance: 5
+  maxMoveSpeed: 180
   pathDotPrefab: {fileID: 5781068794942841340, guid: da7f422b5f62e5d46802a6cf0786955a, type: 3}
-  dotSpacing: 30
+  dotSpacing: 45
   animator: {fileID: 7650855375120634434}
+  strideLength: 104
 --- !u!95 &7650855375120634434
 Animator:
   serializedVersion: 7
